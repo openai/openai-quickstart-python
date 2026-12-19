@@ -1,3 +1,5 @@
+import os
+
 from flask import (
     Flask,
     render_template,
@@ -8,7 +10,12 @@ from flask import (
 )
 import openai
 
-client = openai.OpenAI()
+model = os.environ.get("OPENAI_CHAT_MODEL", "").strip()
+if not model:
+    raise ValueError("Set OPENAI_CHAT_MODEL to a Chat Completions model your project can use.")
+
+project = os.environ.get("OPENAI_PROJECT_ID")
+client = openai.OpenAI(default_headers={"OpenAI-Project": project} if project else None)
 
 app = Flask(__name__)
 
@@ -35,7 +42,7 @@ def stream():
         assistant_response_content = ""
 
         with client.chat.completions.create(
-            model="gpt-3.5-turbo",
+            model=model,
             messages=chat_history,
             stream=True,
         ) as stream:
