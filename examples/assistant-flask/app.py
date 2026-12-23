@@ -159,9 +159,12 @@ def chat():
         thread_id=thread_id, assistant_id=assistant_id
     )
     # Wait for the run to complete and get the response
-    while run.status != "completed":
+    while run.status not in ("completed", "failed", "cancelled", "expired"):
         time.sleep(0.5)
         run = client.beta.threads.runs.retrieve(thread_id=thread_id, run_id=run.id)
+
+    if run.status != "completed":
+        return jsonify(success=False, message=f"Run ended with status: {run.status}")
 
     response = client.beta.threads.messages.list(thread_id).data[0]
 

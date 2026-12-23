@@ -65,10 +65,14 @@ def main():
 
         send_message(my_thread.id, user_message)
         run = run_assistant(my_thread.id, my_assistant.id)
-        while run.status != "completed":
+        while run.status not in ("completed", "failed", "cancelled", "expired"):
             run.status = get_run_status(my_thread.id, run.id)
             sleep(1)
             print("⏳", end="\r", flush=True)
+
+        if run.status != "completed":
+            print(f"Run ended with status: {run.status}")
+            continue
 
         sleep(0.5)
         response = get_newest_message(my_thread.id)
