@@ -72,3 +72,7 @@ uv run --locked pytest
 Use `uv run ruff format` to apply formatting. CI also checks the browser script with `node --check src/quickstart/static/chat.js`. Commit `uv.lock` when dependencies change.
 
 [GitHub Actions](.github/workflows/ci.yml) checks pull requests, merge queues, pushes to `master`, and version tags on all supported Python versions. Pushing a tag such as `v1.2.3` publishes a GitHub Release with source archives and generated notes only after all checks pass.
+
+## Security
+
+Read the [security policy](SECURITY.md) for safe handling of API keys and uploads, and for instructions on reporting vulnerabilities privately.
