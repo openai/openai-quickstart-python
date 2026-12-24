@@ -20,13 +20,11 @@ class Chat:
     history: ResponseInputParam = field(default_factory=list)
     messages: list[dict[str, str]] = field(default_factory=list)
     files: dict[str, FileObject] = field(default_factory=dict)
-    pending: str | None = None
     lock: Lock = field(default_factory=Lock)
 
     def reset(self) -> None:
         self.history.clear()
         self.messages.clear()
-        self.pending = None
 
     def save(self, turn: ResponseInputParam, message: str, reply: str) -> None:
         self.history = turn
@@ -37,17 +35,18 @@ class Chat:
             ]
         )
 
-    def active_files(self) -> list[FileObject]:
+    def remove_expired_files(self) -> list[str]:
+        now = time.time()
         expired = [
             f.id
             for f in self.files.values()
-            if f.expires_at and f.expires_at <= time.time()
+            if f.expires_at is not None and f.expires_at <= now
         ]
         for file_id in expired:
             del self.files[file_id]
         if expired:
             self.reset()
-        return list(self.files.values())
+        return expired
 
 
 @lru_cache(maxsize=128)
@@ -73,6 +72,7 @@ def required_string(key: str) -> str:
 def create_app(*, with_files: bool) -> Flask:
     app = Flask(__name__)
     app.config.update(
+        TRUSTED_HOSTS=["127.0.0.1", "localhost", "[::1]"],
         SECRET_KEY=secrets.token_bytes(32),
         SESSION_COOKIE_NAME="files_chat" if with_files else "basic_chat",
         SESSION_COOKIE_SAMESITE="Strict",
@@ -81,7 +81,8 @@ def create_app(*, with_files: bool) -> Flask:
 
     @app.before_request
     def check_origin():
-        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        # Another localhost port is same-site, but it is a different origin.
+        if request.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
             abort(403)
 
     @app.after_request
@@ -106,19 +107,20 @@ def create_app(*, with_files: bool) -> Flask:
     def index():
         chat = current_chat()
         with chat.lock:
-            files = chat.active_files()
+            chat.remove_expired_files()
             return render_template(
                 "index.html",
                 chat_history=chat.messages,
                 model=model(),
                 with_files=with_files,
-                files=files,
+                files=chat.files.values(),
             )
 
     @app.get("/get_messages")
     def messages():
         chat = current_chat()
         with chat.lock:
+            chat.remove_expired_files()
             return jsonify(success=True, messages=chat.messages)
 
     @app.post("/reset")

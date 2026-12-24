@@ -37,17 +37,21 @@ def append_output(history: ResponseInputParam, response: Response) -> None:
     if response.status != "completed":
         raise ChatError(f"Response {response.status}. Please try again.")
 
-    # Replay complete items, including reasoning, message phases and tool calls.
-    items = [item.to_dict() for item in response.output]
-    history.extend(cast(ResponseInputParam, items))
+    # Pass the original items back so the SDK preserves message phases and
+    # encrypted reasoning, and omits local fields such as parsed_arguments.
+    history.extend(cast(ResponseInputParam, response.output))
 
 
 def answer(response: Response) -> str:
-    if response.output_text:
-        return response.output_text
+    # response.output_text also includes intermediate progress messages.
+    text = []
     for item in response.output:
-        if item.type == "message":
-            for part in item.content:
-                if part.type == "refusal":
-                    return part.refusal
-    raise ChatError("The model returned no text. Try a different prompt.")
+        if item.type != "message" or item.phase == "commentary":
+            continue
+        for part in item.content:
+            if part.type == "refusal":
+                return part.refusal
+            text.append(part.text)
+    if not any(text):
+        raise ChatError("The model returned no text. Try a different prompt.")
+    return "".join(text)

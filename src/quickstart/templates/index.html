@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ "Chat with files" if with_files else "Streaming chat" }} · OpenAI Python</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='main.css') }}">
-    <script src="{{ url_for('static', filename='chat.js') }}" defer></script>
+    <script type="module" src="{{ url_for('static', filename='chat.js') }}"></script>
   </head>
   <body>
     <header>
@@ -47,7 +47,7 @@
         </div>
       </form>
       {% if with_files %}
-      <small>Uploads expire after one hour. Deleting a file starts a new chat.</small>
+      <small>New chat keeps uploads. Click a filename to delete it and reset the chat. Uploads expire after one hour.</small>
       {% else %}
       <small>Enter to send · Shift + Enter for a new line</small>
       {% endif %}

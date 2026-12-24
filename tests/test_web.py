@@ -19,22 +19,31 @@ def test_initial_page_and_validation(app, monkeypatch):
     page = client.get("/")
     assert page.status_code == 200 and b'id="reset"' in page.data
     assert client.get("/static/chat.js").status_code == 200
+    assert client.get("/static/stream.mjs").mimetype in (
+        "text/javascript",
+        "application/javascript",
+    )
     for data in [{}, [], {"message": "  "}, {"message": 1}]:
         assert client.post("/chat", json=data).status_code == 400
     assert client.post("/chat", data="bad JSON").status_code == 400
-    assert (
-        client.post("/reset", headers={"Sec-Fetch-Site": "cross-site"}).status_code
-        == 403
-    )
+    for site in ("cross-site", "same-site"):
+        assert (
+            client.post("/reset", headers={"Sec-Fetch-Site": site}).status_code == 403
+        )
+    assert client.get("/", headers={"Host": "untrusted.example"}).status_code == 400
     assert client.get("/get_messages").json["messages"] == []
 
 
-def delta(text):
-    return {"type": "response.output_text.delta", "delta": text}
+def delta(text, index=0):
+    return {"type": "response.output_text.delta", "delta": text, "output_index": index}
 
 
 def completed(text):
     return {"type": "response.completed", "response": response(message(text))}
+
+
+def frames(stream):
+    return [json.loads(line) for line in stream.text.splitlines()]
 
 
 def test_stream_preserves_text_and_isolates_sessions(mock_api):
@@ -42,32 +51,23 @@ def test_stream_preserves_text_and_isolates_sessions(mock_api):
     second = basic.test_client()
     text = "3.14\n\ndata: 🐍 <script>"
     mock_api.stream(delta("3."), delta(text[2:]), completed(text))
-    assert first.post("/chat", json={"message": "Hello"}).status_code == 200
-    assert first.post("/chat", json={"message": "Overlap"}).status_code == 409
-    assert b"event: failed" in second.get("/stream").data
-    stream = first.get("/stream")
-    assert stream.mimetype == "text/event-stream"
+    stream = first.post("/chat", json={"message": "Hello"})
+    assert stream.mimetype == "application/x-ndjson"
     assert stream.headers["Cache-Control"] == "no-store"
-    frames = stream.text.strip().split("\n\n")
-    assert [frame.splitlines()[0] for frame in frames] == [
-        "event: delta",
-        "event: delta",
-        "event: done",
-    ]
-    assert [json.loads(frame.split("data: ", 1)[1]) for frame in frames] == [
-        "3.",
-        text[2:],
-        text,
+    assert frames(stream) == [
+        {"delta": "3."},
+        {"delta": text[2:]},
+        {"done": text},
     ]
     assert mock_api.body()["model"] == DEFAULT_MODEL
     assert mock_api.body()["stream"] and not mock_api.body()["store"]
     assert first.get("/get_messages").json["messages"][-1]["content"] == text
     assert second.get("/get_messages").json["messages"] == []
     assert first.get("/").text.count("&lt;script&gt;") == 1
-    assert b"event: failed" in first.get("/stream").data
     mock_api.stream(completed("Follow-up"))
-    first.post("/chat", json={"message": "Again"})
-    assert b"event: done" in first.get("/stream").data
+    assert frames(first.post("/chat", json={"message": "Again"})) == [
+        {"done": "Follow-up"}
+    ]
     assert mock_api.body()["input"][1] == message(text)
     assert first.post("/reset").status_code == 200
     assert first.get("/get_messages").json["messages"] == []
@@ -82,20 +82,63 @@ def test_interrupted_stream_never_saves_partial_turn(mock_api, terminal):
     if terminal:
         events.append({"type": terminal, "message": "private error"})
     mock_api.stream(*events)
-    client.post("/chat", json={"message": "Hello"})
-    data = client.get("/stream").data
-    assert b"event: failed" in data and b"private error" not in data
+    stream = client.post("/chat", json={"message": "Hello"})
+    assert "error" in frames(stream)[-1] and "private error" not in stream.text
     assert client.get("/get_messages").json["messages"] == []
 
 
 def test_disconnect_closes_stream_and_releases_chat(mock_api):
     client = basic.test_client()
     mock_api.stream(delta("partial"), completed("full"))
-    client.post("/chat", json={"message": "Hello"})
-    stream = client.get("/stream", buffered=False)
+    stream = client.post("/chat", json={"message": "Hello"}, buffered=False)
     stream.close()
     assert client.get("/get_messages").json["messages"] == []
-    assert client.post("/chat", json={"message": "Retry"}).status_code == 200
+    mock_api.stream(completed("OK"))
+    assert frames(client.post("/chat", json={"message": "Retry"})) == [{"done": "OK"}]
+    assert mock_api.body()["input"] == [{"role": "user", "content": "Retry"}]
+
+
+def test_stream_filters_progress_but_replays_it(mock_api):
+    client = basic.test_client()
+    progress = {**message("Working…"), "phase": "commentary", "id": "msg_progress"}
+    mock_api.stream(
+        {"type": "response.output_item.added", "output_index": 0, "item": progress},
+        delta("Working…"),
+        delta("OK", index=1),
+        {"type": "response.completed", "response": response(progress, message("OK"))},
+    )
+    stream = client.post("/chat", json={"message": "Hello"})
+    assert frames(stream) == [{"delta": "OK"}, {"done": "OK"}]
+    mock_api.stream(completed("Next"))
+    assert frames(client.post("/chat", json={"message": "More"})) == [{"done": "Next"}]
+    assert mock_api.body()["input"][1:3] == [progress, message("OK")]
+
+
+def test_stream_refusal_without_a_phase(mock_api):
+    client = basic.test_client()
+    refusal = message("")
+    del refusal["phase"]
+    refusal["content"] = [{"type": "refusal", "refusal": "No."}]
+    mock_api.stream(
+        {"type": "response.created", "response": response(status="in_progress")},
+        {"type": "response.output_item.added", "output_index": 0, "item": refusal},
+        {"type": "response.refusal.delta", "delta": "No.", "output_index": 0},
+        {"type": "response.completed", "response": response(refusal)},
+    )
+    stream = client.post("/chat", json={"message": "Hello"})
+    assert frames(stream) == [{"delta": "No."}, {"done": "No."}]
+
+
+def test_stream_errors_are_safe_to_display(mock_api, monkeypatch):
+    client = basic.test_client()
+    mock_api.add({"error": {"message": "private error"}}, 429)
+    mock_api.add({"error": {"message": "private error"}}, 429)
+    data = {"message": "Hello"}
+    stream = client.post("/chat", json=data)
+    assert "quota" in frames(stream)[0]["error"] and "private" not in stream.text
+    monkeypatch.delenv("OPENAI_API_KEY")
+    assert "OPENAI_API_KEY" in frames(client.post("/chat", json=data))[0]["error"]
+    assert client.get("/get_messages").json["messages"] == []
 
 
 def upload(client, mock_api, expires_in=3600):
@@ -128,7 +171,9 @@ def test_files_are_private_attached_and_deleted(mock_api):
     assert other.post("/delete_files", json=delete).status_code == 404
     assert len(mock_api.requests) == 1
     mock_api.add(response(message("21")))
-    result = client.post("/chat", json={"message": "How old?"})
+    result = client.post(
+        "/chat", json={"message": "How old?", "file_ids": ["file-example"]}
+    )
     assert result.json["message"] == "21"
     assert mock_api.body()["model"] == DEFAULT_MODEL
     assert mock_api.body()["tools"] == [
@@ -164,6 +209,48 @@ def test_upload_validation():
         ).status_code
         == 413
     )
+
+
+def test_non_ascii_filename_keeps_extension(mock_api):
+    client = files.test_client()
+    mock_api.add({"id": "file-test", "filename": "upload.csv", "object": "file"})
+    result = client.post("/upload", data={"file": (BytesIO(b"x"), "テスト.csv")})
+    assert result.json["filename"] == "upload.csv"
+    assert b'filename="upload.csv"' in mock_api.requests[0].content
+
+
+def test_stale_attachments_stop_before_sending_a_prompt(mock_api):
+    client = files.test_client()
+    upload(client, mock_api)
+    for ids in ([], ["file-other"]):
+        result = client.post("/chat", json={"message": "Summarize", "file_ids": ids})
+        assert result.status_code == 409 and "Reload" in result.json["message"]
+    assert len(mock_api.requests) == 1
+    assert client.post("/reset").status_code == 200
+    assert client.get("/get_files").json["assistant_files"][0]["id"] == "file-example"
+    mock_api.add({"error": {"message": "Already expired"}}, 404)
+    assert (
+        client.post("/delete_files", json={"fileId": "file-example"}).status_code == 200
+    )
+    stale = {"message": "Summarize", "file_ids": ["file-example"]}
+    assert client.post("/chat", json=stale).status_code == 409
+    assert len(mock_api.requests) == 2
+
+
+def test_expiry_clears_file_history_even_when_read_from_another_tab(
+    mock_api, monkeypatch
+):
+    client = files.test_client()
+    upload(client, mock_api)
+    mock_api.add(response(message("21")))
+    data = {"message": "Age?", "file_ids": ["file-example"]}
+    assert client.post("/chat", json=data).status_code == 200
+    assert client.get("/get_messages").json["messages"]
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 3601)
+    assert client.get("/get_messages").json["messages"] == []
+    assert client.post("/chat", json=data).status_code == 409
+    assert len(mock_api.requests) == 2
 
 
 @pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete"])

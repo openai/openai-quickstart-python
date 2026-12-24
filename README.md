@@ -52,11 +52,19 @@ Run each command from the repository root. The original directory names are unch
 
 Type `exit` to quit a terminal chat. For either Flask example, open [http://127.0.0.1:5000](http://127.0.0.1:5000) and press Ctrl+C in the terminal to stop the server. Run one server at a time or add `--port 5001` to the second command.
 
+### How the examples work
+
+Start with `reply()` in the terminal examples or the `/chat` route in the Flask examples. Each one makes its own SDK call. The [shared helpers](src/quickstart/api.py) keep intermediate messages in the conversation history and show only the final answer or refusal.
+
+- **Function calling** uses `pydantic_responses_function_tool` to describe each tool and `client.responses.parse()` to validate its arguments. The example runs the local functions and sends the results back with the matching call IDs.
+- **Streaming chat** passes `stream=True` to `client.responses.create()`. Flask forwards each text fragment as one line of JSON in the same POST response. The [browser reader](src/quickstart/static/stream.mjs) handles lines split across network chunks.
+
 ### Conversation history and files
 
 - The examples use `store=False` and resend the conversation on each turn. Longer chats use more input tokens. [API data controls](https://developers.openai.com/api/docs/guides/your-data) apply separately.
 - The Flask demos keep the last 128 browser sessions in process memory. **New chat** clears the conversation and keeps attachments. Restarting the server clears local state. These demos are for local development and have no authentication.
 - The file demo uploads TXT, CSV, PDF, JPEG, PNG, or GIF files to OpenAI for [Code Interpreter](https://developers.openai.com/api/docs/guides/tools-code-interpreter). Each upload request is limited to 10 MiB. Files expire after an hour even if you close the app. Click a filename to delete the upload. Deletion or expiration starts a new chat to prevent reuse of the previous container.
+- Code Interpreter containers expire after 20 minutes of inactivity. If a container expires, click **New chat** and ask again. Reload the page if another tab changed your attachments.
 
 ## Development
 
@@ -69,7 +77,7 @@ uv run --locked ty check
 uv run --locked pytest
 ```
 
-Use `uv run ruff format` to apply formatting. CI also checks the browser script with `node --check src/quickstart/static/chat.js`. Commit `uv.lock` when dependencies change.
+Use `uv run ruff format` to apply formatting. Commit `uv.lock` when dependencies change. To run the browser stream tests locally, use `node --test tests/test_stream.mjs` with Node.js 22 or newer. Node.js is optional for running the examples.
 
 [GitHub Actions](.github/workflows/ci.yml) checks pull requests, merge queues, pushes to `master`, and version tags on all supported Python versions. Pushing a tag such as `v1.2.3` publishes a GitHub Release with source archives and generated notes only after all checks pass.
 
