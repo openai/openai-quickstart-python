@@ -79,7 +79,7 @@ uv run --locked pytest
 
 Use `uv run ruff format` to apply formatting. Commit `uv.lock` when dependencies change. To run the browser stream tests locally, use `node --test tests/test_stream.mjs` with Node.js 22 or newer. Node.js is optional for running the examples.
 
-[GitHub Actions](.github/workflows/ci.yml) checks pull requests, merge queues, pushes to `master`, and version tags on all supported Python versions. Pushing a tag such as `v1.2.3` publishes a GitHub Release with source archives and generated notes only after all checks pass.
+[GitHub Actions](.github/workflows/ci.yml) checks pull requests, merge queues, pushes to `main`, and version tags on all supported Python versions. Pushing a tag such as `v1.2.3` publishes a GitHub Release with source archives and generated notes only after all checks pass.
 
 ## Security
 
