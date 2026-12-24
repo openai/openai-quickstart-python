@@ -28,7 +28,7 @@ from openai import OpenAI
 
 client = OpenAI()
 response = client.responses.create(
-    model=os.getenv("OPENAI_MODEL") or "gpt-6.2-sol",
+    model=os.getenv("OPENAI_MODEL", "").strip() or "gpt-6.2-sol",
     input="Explain why the sky is blue in one sentence.",
     store=False,
 )

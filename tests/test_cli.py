@@ -1,7 +1,11 @@
 import runpy
+from importlib import import_module
+from unittest.mock import patch
 
 import pytest
 from conftest import message, response
+
+from quickstart.api import ChatError
 
 BASIC = "examples/assistant-basic/assistant.py"
 FUNCTIONS = "examples/assistant-functions/functions.py"
@@ -60,6 +64,19 @@ def test_errors_do_not_enter_history(mock_api, monkeypatch, capsys):
     assert mock_api.body()["input"] == [{"role": "user", "content": "retry"}]
 
 
+@pytest.mark.parametrize("path", [BASIC, FUNCTIONS])
+@pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete"])
+def test_unsuccessful_turn_can_be_retried(mock_api, monkeypatch, capsys, path, status):
+    mock_api.add(response(message("discard me"), status=status))
+    mock_api.add(response(message("OK")))
+    run_cli(path, monkeypatch, "first attempt", "retry")
+    output = capsys.readouterr().out
+    assert status in output and "discard me" not in output
+    assert "Response: OK" in output
+    assert len(mock_api.requests) == 2
+    assert mock_api.body()["input"] == [{"role": "user", "content": "retry"}]
+
+
 def test_multiple_tools_and_rounds(mock_api, monkeypatch, capsys):
     calls = [call(), call("getCurrentWeather", call_id="weather")]
     mock_api.add(response(*calls))
@@ -91,11 +108,43 @@ def test_invalid_tool_request(mock_api, monkeypatch, capsys, bad_call):
     assert "Error:" in capsys.readouterr().out
 
 
-def test_tool_loop_is_bounded(mock_api, monkeypatch, capsys):
-    for i in range(5):
+@pytest.mark.parametrize("invalid", [call("unknown"), call(arguments="{")])
+def test_mixed_tool_batch_sends_no_partial_results(
+    mock_api, monkeypatch, capsys, invalid
+):
+    mock_api.add(response(call("getCurrentWeather", call_id="weather"), invalid))
+    mock_api.add(response(message("OK")))
+    run_cli(FUNCTIONS, monkeypatch, "two tools", "retry")
+    output = capsys.readouterr().out
+    assert "Error:" in output and "Response: OK" in output
+    assert len(mock_api.requests) == 2
+    assert mock_api.body()["input"] == [{"role": "user", "content": "retry"}]
+
+
+def test_tool_limit_skips_the_entire_final_batch(mock_api):
+    functions = import_module("examples.assistant-functions.functions")
+    for i in range(4):
         mock_api.add(response(call(call_id=str(i))))
+    mock_api.add(response(call(), call("getCurrentWeather", call_id="weather")))
+    with (
+        mock_api.client() as client,
+        patch.object(
+            functions, "call_function", wraps=functions.call_function
+        ) as dispatch,
+        pytest.raises(ChatError, match="Too many tool requests"),
+    ):
+        functions.reply(client, [{"role": "user", "content": "Repeat"}])
+    assert len(mock_api.requests) == 5
+    assert dispatch.call_count == 4
+
+
+def test_final_request_can_still_return_an_answer(mock_api, monkeypatch, capsys):
+    for i in range(4):
+        mock_api.add(response(call(call_id=str(i))))
+    mock_api.add(response(message("Done")))
     run_cli(FUNCTIONS, monkeypatch, "Repeat")
-    assert "Too many tool requests" in capsys.readouterr().out
+    assert "Response: Done" in capsys.readouterr().out
+    assert mock_api.body()["input"][-1]["call_id"] == "3"
 
 
 def test_missing_key(monkeypatch):

@@ -162,6 +162,20 @@ def test_upload_validation():
     )
 
 
+@pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete"])
+def test_file_chat_discards_unsuccessful_turn(mock_api, status):
+    client = files.test_client()
+    mock_api.add(response(message("discard me"), status=status))
+    result = client.post("/chat", json={"message": "first attempt"})
+    assert result.status_code == 502 and status in result.json["message"]
+    assert len(mock_api.requests) == 1
+    assert client.get("/get_messages").json["messages"] == []
+
+    mock_api.add(response(message("OK")))
+    assert client.post("/chat", json={"message": "retry"}).json["message"] == "OK"
+    assert mock_api.body()["input"] == [{"role": "user", "content": "retry"}]
+
+
 def test_expired_file_and_failed_response(mock_api):
     client = files.test_client()
     upload(client, mock_api, expires_in=-1)
