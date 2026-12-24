@@ -1,6 +1,6 @@
 # Responses API migration notes
 
-This quickstart uses the direct OpenAI Python SDK (3.76.1 in the lockfile). The upgrade keeps the four existing entry points and replaces Chat Completions and the retired Assistants API. The [model selection guide](https://developers.openai.com/api/docs/guides/model-selection) recommends GPT-6.2 Sol for most workflows. Its [model card](https://developers.openai.com/api/docs/models/gpt-6.2-sol) lists streaming, function calling and Code Interpreter support.
+This quickstart uses the direct OpenAI Python SDK (3.76.1 in the lockfile). The upgrade keeps the four existing entry points and replaces Chat Completions and the retired Assistants API. The default follows the [OpenAI developer quickstart](https://developers.openai.com/api/docs/quickstart/). The [GPT-6.3 Astra model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) lists streaming, function calling and Code Interpreter support.
 
 ## Changes and coverage
 
