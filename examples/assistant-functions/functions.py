@@ -8,6 +8,8 @@ from openai.types.responses import FunctionToolParam, ResponseInputParam
 from quickstart.api import INSTRUCTIONS, ChatError, answer, append_output, model
 from quickstart.cli import run_chat
 
+MAX_REQUESTS = 5
+
 
 def location_tool(name: str, description: str) -> FunctionToolParam:
     return {
@@ -60,7 +62,7 @@ def call_function(name: str, arguments: str) -> str:
 
 def reply(client: OpenAI, history: ResponseInputParam) -> str:
     # Bound the loop in case the model repeatedly requests more tools.
-    for _ in range(5):
+    for request_number in range(1, MAX_REQUESTS + 1):
         response = client.responses.create(
             model=model(),
             instructions=INSTRUCTIONS,
@@ -73,6 +75,10 @@ def reply(client: OpenAI, history: ResponseInputParam) -> str:
         calls = [item for item in response.output if item.type == "function_call"]
         if not calls:
             return answer(response)
+
+        # Only run tools if we can send their results in a follow-up request.
+        if request_number == MAX_REQUESTS:
+            break
 
         # Return every result together, matched to the original call ID.
         for call in calls:
