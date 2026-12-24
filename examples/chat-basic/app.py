@@ -1,62 +1,87 @@
-from flask import (
-    Flask,
-    render_template,
-    request,
-    Response,
-    stream_with_context,
-    jsonify,
-)
-import openai
+"""Stream an OpenAI response to the browser with server-sent events."""
 
-client = openai.OpenAI()
+import json
+from collections.abc import Iterator
 
-app = Flask(__name__)
+from flask import Response, abort, jsonify
+from openai import OpenAIError
 
-chat_history = [
-    {"role": "system", "content": "You are a helpful assistant."},
-]
+from quickstart import api
+from quickstart.web import Chat, create_app, current_chat, required_string
+
+app = create_app(with_files=False)
 
 
-@app.route("/", methods=["GET"])
-def index():
-    return render_template("index.html", chat_history=chat_history)
-
-
-@app.route("/chat", methods=["POST"])
+@app.post("/chat")
 def chat():
-    content = request.json["message"]
-    chat_history.append({"role": "user", "content": content})
+    message = required_string("message")
+    state = current_chat()
+    with state.lock:
+        if state.pending:
+            abort(
+                409,
+                description="A message is already waiting. Finish or reset the chat.",
+            )
+        state.pending = message
     return jsonify(success=True)
 
 
-@app.route("/stream", methods=["GET"])
-def stream():
-    def generate():
-        assistant_response_content = ""
+def event(name: str, text: str) -> str:
+    # JSON keeps whitespace and embedded newlines intact across SSE frames.
+    return f"event: {name}\ndata: {json.dumps(text)}\n\n"
 
-        with client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=chat_history,
+
+def stream_reply(state: Chat, message: str) -> Iterator[str]:
+    turn = state.history.copy()
+    turn.append({"role": "user", "content": message})
+    with (
+        api.create_client() as client,
+        client.responses.create(
+            model=api.model(),
+            instructions=api.INSTRUCTIONS,
+            input=turn,
+            store=False,
+            include=["reasoning.encrypted_content"],
             stream=True,
-        ) as stream:
-            for chunk in stream:
-                if chunk.choices[0].delta and chunk.choices[0].delta.content:
-                    # Accumulate the content only if it's not None
-                    assistant_response_content += chunk.choices[0].delta.content
-                    yield f"data: {chunk.choices[0].delta.content}\n\n"
-                if chunk.choices[0].finish_reason == "stop":
-                    break  # Stop if the finish reason is 'stop'
+        ) as events,
+    ):
+        for item in events:
+            if (
+                item.type == "response.output_text.delta"
+                or item.type == "response.refusal.delta"
+            ):
+                yield event("delta", item.delta)
+            elif item.type == "response.completed":
+                api.append_output(turn, item.response)
+                text = api.answer(item.response)
+                state.save(turn, message, text)
+                yield event("done", text)
+                return
+            elif item.type in ("response.failed", "response.incomplete", "error"):
+                break
+    yield event("failed", "Response interrupted. Please try again.")
 
-        # Once the loop is done, append the full message to chat_history
-        chat_history.append(
-            {"role": "assistant", "content": assistant_response_content}
-        )
 
-    return Response(stream_with_context(generate()), mimetype="text/event-stream")
+@app.get("/stream")
+def stream():
+    state = current_chat()
+
+    def generate() -> Iterator[str]:
+        with state.lock:
+            # Consume once so EventSource reconnects cannot duplicate requests.
+            message, state.pending = state.pending, None
+            if not message:
+                yield event("failed", "Send a message first.")
+                return
+            try:
+                yield from stream_reply(state, message)
+            except api.ChatError as error:
+                yield event("failed", str(error))
+            except OpenAIError as error:
+                yield event("failed", api.request_error(error))
+
+    return Response(generate(), mimetype="text/event-stream")
 
 
-@app.route("/reset", methods=["POST"])
-def reset_chat():
-    global chat_history
-    chat_history = [{"role": "system", "content": "You are a helpful assistant."}]
-    return jsonify(success=True)
+if __name__ == "__main__":
+    app.run()

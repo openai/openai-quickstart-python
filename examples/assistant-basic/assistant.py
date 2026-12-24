@@ -1,79 +1,21 @@
 from openai import OpenAI
-from time import sleep
+from openai.types.responses import ResponseInputParam
 
-client = OpenAI()
-starting_assistant = ""
-starting_thread = ""
-
-
-def create_assistant():
-    if starting_assistant == "":
-        my_assistant = client.beta.assistants.create(
-            instructions="You are a helpful assistant.",
-            name="MyQuickstartAssistant",
-            model="gpt-3.5-turbo",
-        )
-    else:
-        my_assistant = client.beta.assistants.retrieve(starting_assistant)
-
-    return my_assistant
+from quickstart.api import INSTRUCTIONS, answer, append_output, model
+from quickstart.cli import run_chat
 
 
-def create_thread():
-    if starting_thread == "":
-        thread = client.beta.threads.create()
-    else:
-        thread = client.beta.threads.retrieve(starting_thread)
-
-    return thread
-
-
-def send_message(thread_id, message):
-    thread_message = client.beta.threads.messages.create(
-        thread_id,
-        role="user",
-        content=message,
+def reply(client: OpenAI, history: ResponseInputParam) -> str:
+    response = client.responses.create(
+        model=model(),
+        instructions=INSTRUCTIONS,
+        input=history,
+        store=False,
+        include=["reasoning.encrypted_content"],
     )
-    return thread_message
-
-
-def run_assistant(thread_id, assistant_id):
-    run = client.beta.threads.runs.create(
-        thread_id=thread_id, assistant_id=assistant_id
-    )
-    return run
-
-
-def get_newest_message(thread_id):
-    thread_messages = client.beta.threads.messages.list(thread_id)
-    return thread_messages.data[0]
-
-
-def get_run_status(thread_id, run_id):
-    run = client.beta.threads.runs.retrieve(thread_id=thread_id, run_id=run_id)
-    return run.status
-
-
-def main():
-    my_assistant = create_assistant()
-    my_thread = create_thread()
-
-    while True:
-        user_message = input("Enter your message: ")
-        if user_message.lower() == "exit":
-            break
-
-        send_message(my_thread.id, user_message)
-        run = run_assistant(my_thread.id, my_assistant.id)
-        while run.status != "completed":
-            run.status = get_run_status(my_thread.id, run.id)
-            sleep(1)
-            print("⏳", end="\r", flush=True)
-
-        sleep(0.5)
-        response = get_newest_message(my_thread.id)
-        print("Response:", response.content[0].text.value)
+    append_output(history, response)
+    return answer(response)
 
 
 if __name__ == "__main__":
-    main()
+    run_chat(reply)
