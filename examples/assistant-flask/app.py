@@ -18,9 +18,11 @@ def upload_file():
     file = request.files.get("file")
     if not file or not file.filename:
         abort(400, description="Choose a file.")
-    filename = secure_filename(file.filename)
-    if Path(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
+    path = Path(file.filename)
+    if path.suffix.lower() not in ALLOWED_EXTENSIONS:
         abort(400, description="Choose a text, PDF, CSV, PNG, JPEG or GIF file.")
+    # secure_filename can strip every character from a non-ASCII stem.
+    filename = (secure_filename(path.stem) or "upload") + path.suffix.lower()
     contents = file.read()
     if not contents:
         abort(400, description="The file is empty.")
@@ -40,6 +42,7 @@ def upload_file():
 def get_files():
     state = current_chat()
     with state.lock:
+        state.remove_expired_files()
         return jsonify(
             assistant_files=[
                 {
@@ -48,7 +51,7 @@ def get_files():
                     "created_at": f.created_at,
                     "object": f.object,
                 }
-                for f in state.active_files()
+                for f in state.files.values()
             ]
         )
 
@@ -79,15 +82,18 @@ def chat():
     message = required_string("message")
     state = current_chat()
     with state.lock, create_client() as client:
-        attached = set(state.files)
-        file_ids = [f.id for f in state.active_files()]
-        if expired := attached.difference(file_ids):
+        if expired := state.remove_expired_files():
             # Don't silently send a question without the files it references.
             return jsonify(
                 success=False,
-                expired=list(expired),
+                expired=expired,
                 message="An upload expired. Reattach it and send your message again.",
             ), 409
+        # After a restart or a change in another tab, the page can be stale.
+        # Only use file IDs from this session.
+        file_ids = list(state.files)
+        if request.get_json().get("file_ids", []) != file_ids:
+            abort(409, description="Attachments changed. Reload to check your files.")
         turn = state.history.copy()
         turn.append({"role": "user", "content": message})
         response = client.responses.create(

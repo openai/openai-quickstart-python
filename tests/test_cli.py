@@ -1,6 +1,6 @@
 import runpy
 from importlib import import_module
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from conftest import message, response
@@ -65,6 +65,19 @@ def test_errors_do_not_enter_history(mock_api, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("path", [BASIC, FUNCTIONS])
+def test_display_final_answer_and_replay_both_phases(
+    mock_api, monkeypatch, capsys, path
+):
+    progress = {**message("Working…"), "phase": "commentary", "id": "msg_progress"}
+    final = message("Final")
+    mock_api.add(response(progress, final))
+    mock_api.add(response(message("Next")))
+    run_cli(path, monkeypatch, "Hello", "More")
+    assert capsys.readouterr().out.splitlines() == ["Response: Final", "Response: Next"]
+    assert mock_api.body()["input"][1:3] == [progress, final]
+
+
+@pytest.mark.parametrize("path", [BASIC, FUNCTIONS])
 @pytest.mark.parametrize("status", ["failed", "cancelled", "incomplete"])
 def test_unsuccessful_turn_can_be_retried(mock_api, monkeypatch, capsys, path, status):
     mock_api.add(response(message("discard me"), status=status))
@@ -94,13 +107,32 @@ def test_multiple_tools_and_rounds(mock_api, monkeypatch, capsys):
     assert mock_api.body()["input"][-1]["call_id"] == "again"
 
 
+def test_function_results_replay_without_sdk_metadata(mock_api, monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL", " gpt-6.2-sol ")
+    lookup = call(arguments='{"location":"  London  "}')
+    mock_api.add(response(lookup))
+    mock_api.add(response(message("No nickname")))
+    mock_api.add(response(message("OK")))
+    run_cli(FUNCTIONS, monkeypatch, "Look up London", "Again")
+    history = mock_api.body()["input"]
+    assert history[1] == lookup
+    assert history[2]["output"] == "No nickname on file for London."
+    assert history[3] == message("No nickname")
+    for index in range(3):
+        assert mock_api.body(index)["model"] == "gpt-6.2-sol"
+        assert mock_api.body(index)["store"] is False
+
+
 @pytest.mark.parametrize(
     "bad_call",
     [
         call("unknown"),
+        {**call(), "namespace": "unknown"},
         call(arguments="{"),
         call(arguments="[]"),
         call(arguments='{"location":42}'),
+        call(arguments='{"location":"   "}'),
+        call(arguments='{"location":"Chicago","extra":true}'),
     ],
 )
 def test_invalid_tool_request(mock_api, monkeypatch, capsys, bad_call):
@@ -127,11 +159,12 @@ def test_tool_limit_skips_the_entire_final_batch(mock_api):
     for i in range(4):
         mock_api.add(response(call(call_id=str(i))))
     mock_api.add(response(call(), call("getCurrentWeather", call_id="weather")))
+    dispatch = Mock(wraps=functions.get_nickname)
     with (
         mock_api.client() as client,
-        patch.object(
-            functions, "call_function", wraps=functions.call_function
-        ) as dispatch,
+        patch.dict(
+            functions.FUNCTIONS, getNickname=dispatch, getCurrentWeather=dispatch
+        ),
         pytest.raises(ChatError, match="Too many tool requests"),
     ):
         functions.reply(client, [{"role": "user", "content": "Repeat"}])
@@ -152,6 +185,13 @@ def test_missing_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY")
     with pytest.raises(SystemExit, match="OPENAI_API_KEY"):
         run_cli(BASIC, monkeypatch)
+
+
+@pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
+def test_exit_without_a_request(mock_api, interrupt):
+    with patch("builtins.input", side_effect=interrupt):
+        runpy.run_path(BASIC, run_name="__main__")
+    assert not mock_api.requests
 
 
 def test_override_and_refusal(mock_api, monkeypatch, capsys):

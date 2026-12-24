@@ -1,34 +1,15 @@
-"""Stream an OpenAI response to the browser with server-sent events."""
+"""Stream one answer per POST, using one JSON object per line in the browser."""
 
 import json
 from collections.abc import Iterator
 
-from flask import Response, abort, jsonify
+from flask import Response
 from openai import OpenAIError
 
 from quickstart import api
 from quickstart.web import Chat, create_app, current_chat, required_string
 
 app = create_app(with_files=False)
-
-
-@app.post("/chat")
-def chat():
-    message = required_string("message")
-    state = current_chat()
-    with state.lock:
-        if state.pending:
-            abort(
-                409,
-                description="A message is already waiting. Finish or reset the chat.",
-            )
-        state.pending = message
-    return jsonify(success=True)
-
-
-def event(name: str, text: str) -> str:
-    # JSON keeps whitespace and embedded newlines intact across SSE frames.
-    return f"event: {name}\ndata: {json.dumps(text)}\n\n"
 
 
 def stream_reply(state: Chat, message: str) -> Iterator[str]:
@@ -45,42 +26,45 @@ def stream_reply(state: Chat, message: str) -> Iterator[str]:
             stream=True,
         ) as events,
     ):
-        for item in events:
-            if (
-                item.type == "response.output_text.delta"
-                or item.type == "response.refusal.delta"
+        # Keep progress messages in history, but stream only the answer.
+        commentary = set()
+        for event in events:
+            if event.type == "response.output_item.added":
+                if event.item.type == "message" and event.item.phase == "commentary":
+                    commentary.add(event.output_index)
+            elif (
+                event.type == "response.output_text.delta"
+                or event.type == "response.refusal.delta"
             ):
-                yield event("delta", item.delta)
-            elif item.type == "response.completed":
-                api.append_output(turn, item.response)
-                text = api.answer(item.response)
+                if event.output_index not in commentary:
+                    yield json.dumps({"delta": event.delta}) + "\n"
+            elif event.type == "response.completed":
+                api.append_output(turn, event.response)
+                text = api.answer(event.response)
                 state.save(turn, message, text)
-                yield event("done", text)
+                yield json.dumps({"done": text}) + "\n"
                 return
-            elif item.type in ("response.failed", "response.incomplete", "error"):
+            elif event.type in ("response.failed", "response.incomplete", "error"):
                 break
-    yield event("failed", "Response interrupted. Please try again.")
+    raise api.ChatError("Response interrupted. Please try again.")
 
 
-@app.get("/stream")
-def stream():
+@app.post("/chat")
+def chat():
+    message = required_string("message")
     state = current_chat()
 
     def generate() -> Iterator[str]:
+        # Once streaming starts, report errors in the stream itself.
         with state.lock:
-            # Consume once so EventSource reconnects cannot duplicate requests.
-            message, state.pending = state.pending, None
-            if not message:
-                yield event("failed", "Send a message first.")
-                return
             try:
                 yield from stream_reply(state, message)
             except api.ChatError as error:
-                yield event("failed", str(error))
+                yield json.dumps({"error": str(error)}) + "\n"
             except OpenAIError as error:
-                yield event("failed", api.request_error(error))
+                yield json.dumps({"error": api.request_error(error)}) + "\n"
 
-    return Response(generate(), mimetype="text/event-stream")
+    return Response(generate(), mimetype="application/x-ndjson")
 
 
 if __name__ == "__main__":

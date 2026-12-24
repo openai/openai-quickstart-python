@@ -1,3 +1,5 @@
+import { readReply } from "./stream.mjs";
+
 const form = document.querySelector("form");
 const input = document.querySelector("textarea");
 const messages = document.querySelector("#messages");
@@ -27,6 +29,10 @@ async function post(path, data) {
     options.body = JSON.stringify(data);
   }
   const response = await fetch(path, options);
+  const type = response.headers.get("Content-Type");
+  if (response.ok && type?.includes("application/x-ndjson")) {
+    return response.body;
+  }
   const result = await response.json();
   if (result.expired) {
     clearMessages();
@@ -56,29 +62,6 @@ async function run(label, action) {
   }
 }
 
-function streamReply(reply) {
-  return new Promise((resolve, reject) => {
-    const source = new EventSource("/stream");
-    source.addEventListener("delta", (event) => {
-      statusLine.textContent = "";
-      reply.textContent += JSON.parse(event.data);
-      scrollToEnd();
-    });
-    source.addEventListener("done", (event) => {
-      source.close();
-      resolve(JSON.parse(event.data));
-    });
-    source.addEventListener("failed", (event) => {
-      source.close();
-      reject(new Error(JSON.parse(event.data)));
-    });
-    source.onerror = () => {
-      source.close();
-      reject(new Error("Connection lost. Reload to check your conversation."));
-    };
-  });
-}
-
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const message = input.value.trim();
@@ -88,8 +71,19 @@ form.addEventListener("submit", (event) => {
     const question = addMessage("user", message);
     const reply = addMessage("assistant", "");
     try {
-      const result = await post("/chat", { message });
-      reply.textContent = upload ? result.message : await streamReply(reply);
+      if (files) {
+        const buttons = files.querySelectorAll("button");
+        const fileIds = Array.from(buttons, (button) => button.dataset.id);
+        const result = await post("/chat", { message, file_ids: fileIds });
+        reply.textContent = result.message;
+      } else {
+        const body = await post("/chat", { message });
+        reply.textContent = await readReply(body, (delta) => {
+          statusLine.textContent = "";
+          reply.append(delta);
+          scrollToEnd();
+        });
+      }
       scrollToEnd();
     } catch (error) {
       question.remove();
