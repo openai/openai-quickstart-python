@@ -1,79 +1,72 @@
-# OpenAI API Quickstart - Python
+# OpenAI API quickstart for Python
 
-This repository hosts multiple quickstart apps for different OpenAI API endpoints (chat, assistants, etc). Check out the `examples` folder to try out different examples and get started using the OpenAI API.
+Send your first request with the [OpenAI Python SDK](https://github.com/openai/openai-python), then try a multi-turn conversation, streaming, function calling, or file analysis. All four examples use the [Responses API](https://developers.openai.com/api/docs/guides/text).
 
-## Basic request
+## Set up
 
-To send your first API request with the [OpenAI Python SDK](https://github.com/openai/openai-python), make sure you have the right [dependencies installed](https://platform.openai.com/docs/quickstart?context=python) and then run the following code:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.14.0 or newer and run these commands from a terminal. uv installs Python 3.15 and creates a virtual environment with the locked dependencies. Python 3.12 through 3.15 are tested.
+
+```sh
+git clone https://github.com/openai/openai-quickstart-python.git
+cd openai-quickstart-python
+uv sync --locked
+cp .env.example .env
+```
+
+On Windows, use `Copy-Item .env.example .env` in PowerShell. Set `OPENAI_API_KEY` in `.env` to your [API key](https://platform.openai.com/api-keys). Keep this file private. If you already export your key, skip copying the file and omit `--env-file .env` in the commands below.
+
+The examples default to `gpt-6.2-sol`, which OpenAI [recommends for most API workflows](https://developers.openai.com/api/docs/guides/model-selection). To try a different model, set `OPENAI_MODEL` in `.env` and restart the example. For instance, use `gpt-6-luna` for lower-cost experiments or `gpt-6.3-astra` for harder problems. Check [model capabilities](https://developers.openai.com/api/docs/models) and [pricing](https://developers.openai.com/api/docs/pricing/) before running an example. Model requests and Code Interpreter containers can incur charges.
+
+## Make a request
+
+Run `uv run --env-file .env python` and paste this into the Python prompt.
 
 ```python
+import os
+
 from openai import OpenAI
+
 client = OpenAI()
-
-completion = client.chat.completions.create(
-  model="gpt-3.5-turbo",
-  messages=[
-    {"role": "system", "content": "You are a helpful assistant."},
-    {"role": "user", "content": "Hello!"}
-  ]
+response = client.responses.create(
+    model=os.getenv("OPENAI_MODEL") or "gpt-6.2-sol",
+    input="Explain why the sky is blue in one sentence.",
+    store=False,
 )
-
-print(completion.choices[0].message)
+print(response.output_text)
 ```
 
-## Setup
+Type `exit()` to return to your terminal.
 
-1. If you don’t have Python installed, install it [from Python.org](https://www.python.org/downloads/).
+## Try the examples
 
-2. [Clone](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) this repository.
+Run each command from the repository root. The original directory names are unchanged. You don't need to create an assistant or thread.
 
-3. Navigate into the project directory:
+| Example | Command | Try asking |
+| --- | --- | --- |
+| [Terminal chat](examples/assistant-basic/assistant.py) | `uv run --env-file .env python examples/assistant-basic/assistant.py` | “Name a moon of Saturn.” Then ask “How big is it?” |
+| [Function calling](examples/assistant-functions/functions.py) | `uv run --env-file .env python examples/assistant-functions/functions.py` | “What's the weather and the nickname of Chicago?” Both tools use sample data. |
+| [Streaming chat](examples/chat-basic/app.py) | `uv run --env-file .env flask --app examples/chat-basic/app.py run` | “Write a short poem with three stanzas.” |
+| [Chat with files](examples/assistant-flask/app.py) | `uv run --env-file .env flask --app examples/assistant-flask/app.py run` | Attach a CSV and ask “Which column has the most missing values?” |
 
-   ```bash
-   $ cd openai-quickstart-python
-   ```
+Type `exit` to quit a terminal chat. For either Flask example, open [http://127.0.0.1:5000](http://127.0.0.1:5000) and press Ctrl+C in the terminal to stop the server. Run one server at a time or add `--port 5001` to the second command.
 
-4. Create a new virtual environment:
+### Conversation history and files
 
-   - macOS:
+- The examples use `store=False` and resend the conversation on each turn. Longer chats use more input tokens. [API data controls](https://developers.openai.com/api/docs/guides/your-data) apply separately.
+- The Flask demos keep the last 128 browser sessions in process memory. **New chat** clears the conversation and keeps attachments. Restarting the server clears local state. These demos are for local development and have no authentication.
+- The file demo uploads TXT, CSV, PDF, JPEG, PNG, or GIF files to OpenAI for [Code Interpreter](https://developers.openai.com/api/docs/guides/tools-code-interpreter). Each upload request is limited to 10 MiB. Files expire after an hour even if you close the app. Click a filename to delete the upload. Deletion or expiration starts a new chat to prevent reuse of the previous container.
 
-     ```bash
-     $ python -m venv venv
-     $ . venv/bin/activate
-     ```
+## Development
 
-   - Windows:
-     ```cmd
-     > python -m venv venv
-     > .\venv\Scripts\activate
-     ```
+Run the Python checks without an API key. The tests use the real SDK with a mock HTTP transport.
 
-5. Install the requirements:
-
-   ```bash
-   $ pip install -r requirements.txt
-   ```
-
-6. Make a copy of the example environment variables file:
-
-   ```bash
-   $ cp .env.example .env
-   ```
-
-7. Add your [API key](https://platform.openai.com/api-keys) to the newly created `.env` file.
-
-8. Run the app:
-
-This step depends on the app itself. If the code uses flask (like the chat-basic example), you can run:
-
-```bash
-$ flask run
+```sh
+uv run --locked ruff format --check
+uv run --locked ruff check
+uv run --locked ty check
+uv run --locked pytest
 ```
 
-You should now be able to access the app from your browser at the following URL: [http://localhost:5000](http://localhost:5000)!
+Use `uv run ruff format` to apply formatting. CI also checks the browser script with `node --check src/quickstart/static/chat.js`. Commit `uv.lock` when dependencies change.
 
-If the code is just a simple Python script, you can run it with:
-
-```bash
-$ python my_file.py
-```
+[GitHub Actions](.github/workflows/ci.yml) checks pull requests, merge queues, pushes to `master`, and version tags on all supported Python versions. Pushing a tag such as `v1.2.3` publishes a GitHub Release with source archives and generated notes only after all checks pass.

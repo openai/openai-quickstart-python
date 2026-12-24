@@ -1,179 +1,90 @@
-from openai import OpenAI
-from time import sleep
+"""Demonstrate function calling with two local functions and sample data."""
+
 import json
 
-client = OpenAI()
-starting_assistant = ""
-starting_thread = ""
+from openai import OpenAI
+from openai.types.responses import FunctionToolParam, ResponseInputParam
 
-# Read more about function calling: https://platform.openai.com/docs/assistants/tools/function-calling
-starting_tools = [
-    {
+from quickstart.api import INSTRUCTIONS, ChatError, answer, append_output, model
+from quickstart.cli import run_chat
+
+
+def location_tool(name: str, description: str) -> FunctionToolParam:
+    return {
         "type": "function",
-        "function": {
-            "name": "getCurrentWeather",
-            "description": "Get the weather in location",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "location": {
-                        "type": "string",
-                        "description": "The city and state e.g. San Francisco, CA",
-                    },
-                },
-                "required": ["location"],
+        "name": name,
+        "description": description,
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "location": {"type": "string", "description": "City and state"}
             },
+            "required": ["location"],
+            "additionalProperties": False,
         },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "getNickname",
-            "description": "Get the nickname of a city",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "location": {
-                        "type": "string",
-                        "description": "The city and state e.g. San Francisco, CA",
-                    },
-                },
-                "required": ["location"],
-            },
-        },
-    },
-    # Add your next tool here
+    }
+
+
+TOOLS = [
+    location_tool("getCurrentWeather", "Get sample weather for a location."),
+    location_tool("getNickname", "Look up the nickname of a city."),
 ]
 
 
-# Example function which would check the weather but is hardcoded in this example
-def get_current_weather(location):
-    return f"The weather in {location} is 64 degrees."
+def get_current_weather(location: str) -> str:
+    return f"Sample weather in {location}: 64 degrees Fahrenheit."
 
 
-# Example function which would check the city nickname but is hardcoded in this example
-def get_nickname(location):
-    nickname = "TheCity"
-    if location == "Chicago":
-        nickname = "The Windy City"
-    return f"The nickname for {location} is {nickname}."
+def get_nickname(location: str) -> str:
+    if location.split(",")[0].strip().casefold() == "chicago":
+        return "The Windy City"
+    return f"No nickname on file for {location}."
 
 
-def create_assistant():
-    if starting_assistant == "":
-        my_assistant = client.beta.assistants.create(
-            instructions="You are a helpful assistant.",
-            name="MyQuickstartAssistant",
-            model="gpt-3.5-turbo-0125",
-            tools=starting_tools,
+def call_function(name: str, arguments: str) -> str:
+    functions = {"getCurrentWeather": get_current_weather, "getNickname": get_nickname}
+    if name not in functions:
+        raise ChatError("Unknown function requested.")
+    try:
+        args = json.loads(arguments)
+    except json.JSONDecodeError:
+        raise ChatError("Invalid function arguments.") from None
+    if not isinstance(args, dict) or set(args) != {"location"}:
+        raise ChatError("Expected a location argument.")
+    location = args["location"]
+    if not isinstance(location, str) or not location.strip():
+        raise ChatError("Expected a non-empty location.")
+    return functions[name](location.strip())
+
+
+def reply(client: OpenAI, history: ResponseInputParam) -> str:
+    # Bound the loop in case the model repeatedly requests more tools.
+    for _ in range(5):
+        response = client.responses.create(
+            model=model(),
+            instructions=INSTRUCTIONS,
+            input=history,
+            tools=TOOLS,
+            store=False,
+            include=["reasoning.encrypted_content"],
         )
-    else:
-        my_assistant = client.beta.assistants.retrieve(starting_assistant)
+        append_output(history, response)
+        calls = [item for item in response.output if item.type == "function_call"]
+        if not calls:
+            return answer(response)
 
-    return my_assistant
-
-
-def create_thread():
-    empty_thread = client.beta.threads.create()
-    return empty_thread
-
-
-def send_message(thread_id, message):
-    thread_message = client.beta.threads.messages.create(
-        thread_id,
-        role="user",
-        content=message,
-    )
-    return thread_message
-
-
-def run_assistant(thread_id, assistant_id):
-    run = client.beta.threads.runs.create(
-        thread_id=thread_id, assistant_id=assistant_id
-    )
-    return run
-
-
-def get_newest_message(thread_id):
-    thread_messages = client.beta.threads.messages.list(thread_id)
-    return thread_messages.data[0]
-
-
-def get_run_status(thread_id, run_id):
-    run = client.beta.threads.runs.retrieve(thread_id=thread_id, run_id=run_id)
-    return run.status
-
-
-def run_action(thread_id, run_id):
-    run = client.beta.threads.runs.retrieve(thread_id=thread_id, run_id=run_id)
-
-    for tool in run.required_action.submit_tool_outputs.tool_calls:
-
-        if tool.function.name == "getCurrentWeather":
-            arguments = json.loads(tool.function.arguments)
-            location = arguments["location"]
-
-            weather_info = get_current_weather(location)
-
-            client.beta.threads.runs.submit_tool_outputs(
-                thread_id=thread_id,
-                run_id=run.id,
-                tool_outputs=[
-                    {
-                        "tool_call_id": tool.id,
-                        "output": weather_info,
-                    },
-                ],
+        # Return every result together, matched to the original call ID.
+        for call in calls:
+            history.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": call.call_id,
+                    "output": call_function(call.name, call.arguments),
+                }
             )
-        elif tool.function.name == "getNickname":
-            arguments = json.loads(tool.function.arguments)
-            location = arguments["location"]
-
-            name_info = get_nickname(location)
-
-            client.beta.threads.runs.submit_tool_outputs(
-                thread_id=thread_id,
-                run_id=run.id,
-                tool_outputs=[
-                    {
-                        "tool_call_id": tool.id,
-                        "output": name_info,
-                    },
-                ],
-            )
-        else:
-            raise Exception(
-                f"Unsupported function call: {tool.function.name} provided."
-            )
-
-
-def main():
-    my_assistant = create_assistant()
-    my_thread = create_thread()
-
-    while True:
-        user_message = input("Enter your message: ")
-        if user_message.lower() == "exit":
-            break
-
-        send_message(my_thread.id, user_message)
-        run = run_assistant(my_thread.id, my_assistant.id)
-
-        while run.status != "completed":
-            run.status = get_run_status(my_thread.id, run.id)
-
-            # If assistant needs to call a function, it will enter the "requires_action" state
-            if run.status == "requires_action":
-                run_action(my_thread.id, run.id)
-
-            sleep(1)
-            print("⏳", end="\r", flush=True)
-
-        sleep(0.5)
-
-        response = get_newest_message(my_thread.id)
-        print("Response:", response.content[0].text.value)
+    raise ChatError("Too many tool requests. Try a simpler question.")
 
 
 if __name__ == "__main__":
-    main()
+    run_chat(reply)

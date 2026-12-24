@@ -1,0 +1,97 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  color: #202123;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+
+header, .actions, #files {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+header {
+  padding: 1rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 1px solid #ededed;
+}
+
+main {
+  width: min(100% - 2rem, 46rem);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  padding-bottom: 1rem;
+}
+
+#messages {
+  flex: 1;
+  overflow: auto;
+  padding: 1rem 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#intro { margin: auto; text-align: center; }
+#intro:has(~ .user), #status:empty, #files:empty { display: none; }
+h1 { font-size: clamp(2rem, 5vw, 2.7rem); letter-spacing: -0.05em; margin: 0.4rem 0; }
+code { color: #087f62; font-size: 0.85rem; }
+#intro p, small, #status { color: #606368; margin: 0; }
+small { text-align: center; margin-top: 0.65rem; }
+#status, #files { margin: 0 0 0.75rem; font-size: 0.9rem; }
+#files { flex-wrap: wrap; overflow: auto; max-height: 20dvh; }
+
+.user, .assistant {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.8rem 0;
+}
+
+.user {
+  align-self: flex-end;
+  max-width: 85%;
+  background: #f1f3f4;
+  padding: 0.7rem 1.1rem;
+  border-radius: 1.25rem;
+}
+
+form {
+  border: 1px solid #d0d4d5;
+  border-radius: 1.4rem;
+  padding: 0.85rem;
+  box-shadow: 0 3px 16px #00000009;
+}
+
+form:focus-within { border-color: #087f62; }
+textarea {
+  font: inherit;
+  width: 100%;
+  border: 0;
+  padding: 0.25rem;
+  resize: vertical;
+  max-height: 30dvh;
+  outline: none;
+}
+
+button {
+  font: 500 0.9rem/1.4 system-ui, sans-serif;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid #dcdede;
+  border-radius: 2rem;
+  background: white;
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+button:hover { background: #f4f5f5; }
+button:disabled { opacity: 0.6; cursor: wait; }
+#reset, #send { margin-left: auto; }
+#send { background: #087f62; color: white; border-color: transparent; }
+#send:hover { background: #06654e; }

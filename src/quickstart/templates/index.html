@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ "Chat with files" if with_files else "Streaming chat" }} · OpenAI Python</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='main.css') }}">
+    <script src="{{ url_for('static', filename='chat.js') }}" defer></script>
+  </head>
+  <body>
+    <header>
+      <img src="{{ url_for('static', filename='icon.png') }}" alt="OpenAI" width="26" height="26">
+      <strong>Python quickstart</strong>
+      <button id="reset" type="button">New chat</button>
+    </header>
+    <main>
+      <section id="messages" role="log" aria-label="Conversation">
+        <div id="intro">
+          <code>{{ model }}</code>
+          <h1>{{ "Chat with files" if with_files else "Streaming chat" }}</h1>
+          {% if with_files %}
+          <p>Attach a file or ask Code Interpreter to solve a math problem.</p>
+          {% else %}
+          <p>Ask a question and watch the answer appear as it’s generated.</p>
+          {% endif %}
+        </div>
+        {% for message in chat_history %}
+        <p class="{{ message.role }}">{{ message.content }}</p>
+        {% endfor %}
+      </section>
+      <p id="status" role="status"></p>
+      {% if with_files %}
+      <div id="files">
+        {% for file in files %}
+        <button type="button" data-id="{{ file.id }}" title="Delete file and start a new chat">{{ file.filename }} ×</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <form action="/chat" method="post">
+        <textarea aria-label="Message" placeholder="Enter your message" rows="2" required></textarea>
+        <div class="actions">
+          {% if with_files %}
+          <input type="file" id="upload" multiple accept=".txt,.pdf,.png,.jpg,.jpeg,.gif,.csv" hidden>
+          <button id="attach" type="button">+ Attach files</button>
+          {% endif %}
+          <button id="send" type="submit">Send ↑</button>
+        </div>
+      </form>
+      {% if with_files %}
+      <small>Uploads expire after one hour. Deleting a file starts a new chat.</small>
+      {% else %}
+      <small>Enter to send · Shift + Enter for a new line</small>
+      {% endif %}
+    </main>
+  </body>
+</html>
