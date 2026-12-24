@@ -6,6 +6,7 @@ from typing import cast
 from openai import AuthenticationError, OpenAI, OpenAIError, RateLimitError
 from openai.types.responses import Response, ResponseInputParam
 
+DEFAULT_MODEL = "gpt-6.3-astra"
 INSTRUCTIONS = "You are a helpful assistant."
 
 
@@ -14,7 +15,7 @@ class ChatError(Exception):
 
 
 def model() -> str:
-    return os.getenv("OPENAI_MODEL", "").strip() or "gpt-6.2-sol"
+    return os.getenv("OPENAI_MODEL", "").strip() or DEFAULT_MODEL
 
 
 def request_error(error: OpenAIError) -> str:

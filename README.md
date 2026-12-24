@@ -15,7 +15,9 @@ cp .env.example .env
 
 On Windows, use `Copy-Item .env.example .env` in PowerShell. Set `OPENAI_API_KEY` in `.env` to your [API key](https://platform.openai.com/api-keys). Keep this file private. If you already export your key, skip copying the file and omit `--env-file .env` in the commands below.
 
-The examples default to `gpt-6.2-sol`, which OpenAI [recommends for most API workflows](https://developers.openai.com/api/docs/guides/model-selection). To try a different model, set `OPENAI_MODEL` in `.env` and restart the example. For instance, use `gpt-6-luna` for lower-cost experiments or `gpt-6.3-astra` for harder problems. Check [model capabilities](https://developers.openai.com/api/docs/models) and [pricing](https://developers.openai.com/api/docs/pricing/) before running an example. Model requests and Code Interpreter containers can incur charges.
+All four examples use [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (`gpt-6.3-astra`) by default, matching the [OpenAI developer quickstart](https://developers.openai.com/api/docs/quickstart/). Model requests and Code Interpreter containers can incur charges. Check [pricing](https://developers.openai.com/api/docs/pricing/) before running an example.
+
+For a lower-cost option, set `OPENAI_MODEL=gpt-6.2-sol` for everyday work or `OPENAI_MODEL=gpt-6-luna` for simple tasks. See the [model selection guide](https://developers.openai.com/api/docs/guides/model-selection) for details. If you already have a model set in your shell or `.env`, remove that setting to use the new default. Restart the example after changing models.
 
 ## Make a request
 
@@ -28,7 +30,7 @@ from openai import OpenAI
 
 client = OpenAI()
 response = client.responses.create(
-    model=os.getenv("OPENAI_MODEL", "").strip() or "gpt-6.2-sol",
+    model=os.getenv("OPENAI_MODEL", "").strip() or "gpt-6.3-astra",
     input="Explain why the sky is blue in one sentence.",
     store=False,
 )

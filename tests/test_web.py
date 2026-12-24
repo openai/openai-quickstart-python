@@ -6,6 +6,8 @@ from io import BytesIO
 import pytest
 from conftest import message, response
 
+from quickstart.api import DEFAULT_MODEL
+
 basic = import_module("examples.chat-basic.app").app
 files = import_module("examples.assistant-flask.app").app
 
@@ -57,6 +59,7 @@ def test_stream_preserves_text_and_isolates_sessions(mock_api):
         text[2:],
         text,
     ]
+    assert mock_api.body()["model"] == DEFAULT_MODEL
     assert mock_api.body()["stream"] and not mock_api.body()["store"]
     assert first.get("/get_messages").json["messages"][-1]["content"] == text
     assert second.get("/get_messages").json["messages"] == []
@@ -127,6 +130,7 @@ def test_files_are_private_attached_and_deleted(mock_api):
     mock_api.add(response(message("21")))
     result = client.post("/chat", json={"message": "How old?"})
     assert result.json["message"] == "21"
+    assert mock_api.body()["model"] == DEFAULT_MODEL
     assert mock_api.body()["tools"] == [
         {
             "type": "code_interpreter",

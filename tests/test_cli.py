@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from conftest import message, response
 
-from quickstart.api import ChatError
+from quickstart.api import DEFAULT_MODEL, ChatError
 
 BASIC = "examples/assistant-basic/assistant.py"
 FUNCTIONS = "examples/assistant-functions/functions.py"
@@ -40,7 +40,7 @@ def test_basic_history(mock_api, monkeypatch, capsys):
     assert "Response: Second answer" in capsys.readouterr().out
     assert mock_api.requests[0].url.path == "/v1/responses"
     first = mock_api.body(0)
-    assert first["model"] == "gpt-6.2-sol"
+    assert first["model"] == "gpt-6.3-astra"
     assert first["store"] is False
     assert first["include"] == ["reasoning.encrypted_content"]
     assert mock_api.body()["instructions"] == first["instructions"]
@@ -84,6 +84,7 @@ def test_multiple_tools_and_rounds(mock_api, monkeypatch, capsys):
     mock_api.add(response(message("Done")))
     run_cli(FUNCTIONS, monkeypatch, "Tell me about Chicago")
     assert "Response: Done" in capsys.readouterr().out
+    assert [mock_api.body(i)["model"] for i in range(3)] == [DEFAULT_MODEL] * 3
     assert all(tool["strict"] for tool in mock_api.body()["tools"])
     items = mock_api.body(1)["input"]
     assert items[1:3] == calls
