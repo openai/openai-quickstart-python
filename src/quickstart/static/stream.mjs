@@ -22,7 +22,9 @@ export async function readReply(body, onDelta) {
           throw new Error("Invalid reply stream event.");
         }
         const kind = kinds[0];
-        if (kind === "error") throw new Error(event.error);
+        if (kind === "error") {
+          throw new Error(event.error.trim() ? event.error : "Request failed.");
+        }
         if (kind === "done") return event.done;
         onDelta(event.delta);
       }

@@ -76,3 +76,21 @@ test("empty strings remain valid reply payloads", async () => {
   assert.deepEqual(parts, [""]);
   assert.equal(body.decoded.locked, false);
 });
+
+test("an empty error still gives the user a message", async () => {
+  for (const error of ["", "   "]) {
+    const line = JSON.stringify({ error }) + "\n";
+    const source = withoutAsyncIterator(new Response(line).body);
+    await assert.rejects(readReply(source, () => {}), /Request failed/);
+    assert.equal(source.decoded.locked, false);
+  }
+});
+
+test("unrelated metadata does not change the event kind", async () => {
+  const body = new Response(
+    '{"delta":"Hi","index":0}\n{"done":"Hi","index":1}\n',
+  ).body;
+  const parts = [];
+  assert.equal(await readReply(body, (part) => parts.push(part)), "Hi");
+  assert.deepEqual(parts, ["Hi"]);
+});
