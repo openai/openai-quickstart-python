@@ -44,3 +44,53 @@ test("a partial answer cannot complete a failed or truncated stream", async () =
   assert.equal(failed.decoded.locked, false);
   assert.equal(truncated.decoded.locked, false);
 });
+
+// The server emits exactly one event kind with a string payload per line.
+{
+  const malformed = [
+    null, [], 42, "not an event", {},
+    { done: null }, { done: false }, { done: 42 }, { done: {} },
+    { delta: null }, { delta: 42 }, { error: false },
+    { done: "fake", error: "" }, { done: "fake", delta: "extra" },
+    { delta: "ambiguous", error: "failure" },
+  ];
+  for (const event of malformed) test(`reject malformed event ${JSON.stringify(event)}`, async () => {
+    const lines = [
+      { delta: "partial" }, event, { done: "should not complete" },
+    ].map((item) => JSON.stringify(item) + "\n").join("");
+    const source = withoutAsyncIterator(new Response(lines).body);
+    const parts = [];
+    await assert.rejects(readReply(source, (delta) => parts.push(delta)),
+      /Invalid reply stream event/);
+    assert.deepEqual(parts, ["partial"]);
+    assert.equal(source.decoded.locked, false);
+  });
+}
+
+test("empty strings remain valid reply payloads", async () => {
+  const body = withoutAsyncIterator(new Response(
+    '{"delta":""}\n{"done":""}\n',
+  ).body);
+  const parts = [];
+  assert.equal(await readReply(body, (delta) => parts.push(delta)), "");
+  assert.deepEqual(parts, [""]);
+  assert.equal(body.decoded.locked, false);
+});
+
+test("an empty error still gives the user a message", async () => {
+  for (const error of ["", "   "]) {
+    const line = JSON.stringify({ error }) + "\n";
+    const source = withoutAsyncIterator(new Response(line).body);
+    await assert.rejects(readReply(source, () => {}), /Request failed/);
+    assert.equal(source.decoded.locked, false);
+  }
+});
+
+test("unrelated metadata does not change the event kind", async () => {
+  const body = new Response(
+    '{"delta":"Hi","index":0}\n{"done":"Hi","index":1}\n',
+  ).body;
+  const parts = [];
+  assert.equal(await readReply(body, (part) => parts.push(part)), "Hi");
+  assert.deepEqual(parts, ["Hi"]);
+});
