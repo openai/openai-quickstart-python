@@ -48,8 +48,8 @@ async function post(path, data) {
 
 async function run(label, action) {
   if (input.disabled) return;
-  const controls = document.querySelectorAll("button, textarea, input");
-  controls.forEach((control) => (control.disabled = true));
+  const controls = () => document.querySelectorAll("button, textarea, input");
+  controls().forEach((control) => (control.disabled = true));
   statusLine.textContent = label;
   try {
     await action();
@@ -57,7 +57,7 @@ async function run(label, action) {
   } catch (error) {
     statusLine.textContent = error.message;
   } finally {
-    controls.forEach((control) => (control.disabled = false));
+    controls().forEach((control) => (control.disabled = false));
     input.focus();
   }
 }
@@ -124,6 +124,8 @@ if (upload) {
         data.append("file", file);
         const result = await post("/upload", data);
         const button = document.createElement("button");
+        // Keep new delete buttons disabled until the entire upload batch settles.
+        button.disabled = true;
         button.dataset.id = result.id;
         button.textContent = result.filename + " ×";
         button.title = "Delete file and start a new chat";
