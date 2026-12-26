@@ -11,8 +11,19 @@ export async function readReply(body, onDelta) {
       pending = lines.pop();
       for (const line of lines) {
         const event = JSON.parse(line);
-        if (event.error) throw new Error(event.error);
-        if (event.done !== undefined) return event.done;
+        // Each line is exactly one kind of reply event with a string payload.
+        if (event === null || typeof event !== "object" || Array.isArray(event)) {
+          throw new Error("Invalid reply stream event.");
+        }
+        const kinds = ["error", "done", "delta"].filter((kind) =>
+          Object.prototype.hasOwnProperty.call(event, kind),
+        );
+        if (kinds.length !== 1 || typeof event[kinds[0]] !== "string") {
+          throw new Error("Invalid reply stream event.");
+        }
+        const kind = kinds[0];
+        if (kind === "error") throw new Error(event.error);
+        if (kind === "done") return event.done;
         onDelta(event.delta);
       }
     }
