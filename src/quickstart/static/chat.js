@@ -48,16 +48,21 @@ async function post(path, data) {
 
 async function run(label, action) {
   if (input.disabled) return;
-  const controls = () => document.querySelectorAll("button, textarea, input");
-  controls().forEach((control) => (control.disabled = true));
+  const controls = [];
+  function disable(control) {
+    if (control.disabled) return;
+    control.disabled = true;
+    controls.push(control);
+  }
+  document.querySelectorAll("button, textarea, input").forEach(disable);
   statusLine.textContent = label;
   try {
-    await action();
+    await action(disable);
     statusLine.textContent = "";
   } catch (error) {
     statusLine.textContent = error.message;
   } finally {
-    controls().forEach((control) => (control.disabled = false));
+    controls.forEach((control) => (control.disabled = false));
     input.focus();
   }
 }
@@ -118,14 +123,14 @@ if (upload) {
   upload.addEventListener("change", () => {
     const selected = Array.from(upload.files);
     upload.value = "";
-    run("Uploading…", async () => {
+    run("Uploading…", async (disable) => {
       for (const file of selected) {
         const data = new FormData();
         data.append("file", file);
         const result = await post("/upload", data);
         const button = document.createElement("button");
         // Keep new delete buttons disabled until the entire upload batch settles.
-        button.disabled = true;
+        disable(button);
         button.dataset.id = result.id;
         button.textContent = result.filename + " ×";
         button.title = "Delete file and start a new chat";
