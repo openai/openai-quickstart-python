@@ -86,9 +86,14 @@ def create_app(*, with_files: bool) -> Flask:
             abort(403)
 
     @app.after_request
-    def no_cache(response):
+    def set_response_headers(response):
         if request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
+        elif response.status_code in (200, 206) and request.path.endswith(
+            (".js", ".mjs")
+        ):
+            # Browsers enforce the JavaScript MIME type for module imports.
+            response.mimetype = "text/javascript"
         return response
 
     @app.errorhandler(HTTPException)

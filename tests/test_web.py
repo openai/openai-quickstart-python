@@ -13,6 +13,23 @@ files = import_module("examples.assistant-flask.app").app
 
 
 @pytest.mark.parametrize("app", [basic, files])
+def test_static_modules_ignore_system_plain_text_mapping(app, monkeypatch):
+    import mimetypes
+
+    # Windows can register JavaScript extensions as plain text.
+    mimetypes.guess_type("chat.js")
+    for extension in (".js", ".mjs"):
+        monkeypatch.setitem(mimetypes.types_map, extension, "text/plain")
+
+    client = app.test_client()
+    for path in ("/static/chat.js", "/static/stream.mjs"):
+        assert client.get(path).mimetype == "text/javascript"
+    assert client.get("/static/main.css").mimetype == "text/css"
+    missing = client.get("/static/missing.mjs")
+    assert missing.status_code == 404 and missing.is_json
+
+
+@pytest.mark.parametrize("app", [basic, files])
 def test_initial_page_and_validation(app, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY")
     client = app.test_client()
