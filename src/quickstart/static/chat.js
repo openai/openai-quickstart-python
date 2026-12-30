@@ -1,4 +1,4 @@
-import { readReply } from "./stream.mjs";
+import { readReplyByFrame } from "./stream.mjs";
 
 const form = document.querySelector("form");
 const input = document.querySelector("textarea");
@@ -78,7 +78,7 @@ form.addEventListener("submit", (event) => {
         reply.textContent = result.message;
       } else {
         const body = await post("/chat", { message });
-        reply.textContent = await readReply(body, (delta) => {
+        reply.textContent = await readReplyByFrame(body, (delta) => {
           statusLine.textContent = "";
           reply.append(delta);
           scrollToEnd();

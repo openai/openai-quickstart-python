@@ -1,3 +1,25 @@
+// Updating the DOM and measuring scrollHeight for every fragment forces
+// repeated layouts. Paint at most once per frame while reading continuously.
+export async function readReplyByFrame(body, paint) {
+  let pending = "";
+  let frame = null;
+  try {
+    return await readReply(body, (delta) => {
+      pending += delta;
+      if (frame === null) {
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          paint(pending);
+          pending = "";
+        });
+      }
+    });
+  } finally {
+    // The caller replaces the preview with the final answer or removes it.
+    if (frame !== null) cancelAnimationFrame(frame);
+  }
+}
+
 // A network chunk can end in the middle of a character or a JSON line.
 export async function readReply(body, onDelta) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
