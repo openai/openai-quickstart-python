@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readReply } from "../src/quickstart/static/stream.mjs";
+import { readReply, readReplyByFrame } from "../src/quickstart/static/stream.mjs";
 
 // Safari before 26.4 supports getReader() but not async stream iteration.
 function withoutAsyncIterator(body) {
@@ -32,6 +32,43 @@ test("preserves split UTF-8, newlines and multiple events in a chunk", async () 
   assert.deepEqual(parts, [text, "!"]);
   assert.equal(answer, text + "!");
   assert.equal(source.decoded.locked, false);
+});
+
+test("coalesces deltas before paint and cancels stale work on completion or failure", async (t) => {
+  const frames = new Map();
+  let next = 0;
+  globalThis.requestAnimationFrame = (callback) => {
+    frames.set(next, callback);
+    return next++;
+  };
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  t.after(() => {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  });
+
+  const painted = [];
+  let stream;
+  const body = new ReadableStream({ start(controller) { stream = controller; } });
+  const send = (text) => stream.enqueue(new TextEncoder().encode(text));
+  const answer = readReplyByFrame(body, (text) => painted.push(text));
+  send('{"delta":"Hello"}\n{"delta":" 🐍"}\n');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(frames.size, 1);
+  for (const paint of frames.values()) paint();
+  frames.clear();
+  assert.deepEqual(painted, ["Hello 🐍"]);
+
+  // A background tab may receive no further animation frames.
+  send('{"delta":" pending"}\n{"done":"Final answer"}\n');
+  stream.close();
+  assert.equal(await answer, "Final answer");
+  assert.equal(frames.size, 0);
+
+  const failed = new Response('{"delta":"partial"}\n{"error":"Please retry."}\n');
+  await assert.rejects(readReplyByFrame(failed.body, (text) => painted.push(text)), /Please retry/);
+  assert.equal(frames.size, 0);
+  assert.deepEqual(painted, ["Hello 🐍"]);
 });
 
 test("a partial answer cannot complete a failed or truncated stream", async () => {
