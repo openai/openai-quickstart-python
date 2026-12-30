@@ -8,6 +8,7 @@ from conftest import message, response
 from quickstart.api import DEFAULT_MODEL, ChatError
 
 BASIC = "examples/assistant-basic/assistant.py"
+STRUCTURED = "examples/structured-outputs/actions.py"
 FUNCTIONS = "examples/assistant-functions/functions.py"
 
 
@@ -25,6 +26,46 @@ def call(name="getNickname", arguments='{"location":"Chicago, IL"}', call_id="ci
         "call_id": call_id,
         "id": f"fc_{call_id}",
     }
+
+
+def test_structured_outputs_render_and_replay_typed_items(
+    mock_api, monkeypatch, capsys
+):
+    progress = {**message("Working on it"), "phase": "commentary", "id": "progress"}
+    checklist = message(
+        '{"items":[{"task":"Draft slides","owner":"Sam"},'
+        '{"task":"Book room","owner":null}]}'
+    )
+    mock_api.add(response(progress, checklist))
+    mock_api.add(response(message('{"items":[]}')))
+    run_cli(STRUCTURED, monkeypatch, "Sam will draft slides. Book room.", "Done")
+
+    output = capsys.readouterr().out
+    assert "- [ ] Draft slides (Sam)\n- [ ] Book room (Unassigned)" in output
+    assert "Working on it" not in output
+    assert "No action items." in output
+    body = mock_api.body()
+    assert body["text"]["format"]["type"] == "json_schema"
+    assert body["text"]["format"]["strict"] is True
+    assert body["store"] is False
+    assert body["input"][1:3] == [progress, checklist]
+
+
+def test_structured_output_errors_and_refusal(mock_api, monkeypatch, capsys):
+    mock_api.add(response(message('{"items":[{"task":"Missing owner"}]}')))
+    mock_api.add(response(message('{"items":[]}'), status="incomplete"))
+    refusal = {
+        **message(""),
+        "content": [{"type": "refusal", "refusal": "I can't help."}],
+    }
+    mock_api.add(response(refusal))
+    run_cli(STRUCTURED, monkeypatch, "Invalid", "Partial", "Refused")
+    output = capsys.readouterr().out
+    assert "Could not parse the checklist" in output
+    assert "Response incomplete" in output
+    assert "Missing owner" not in output
+    assert "I can't help." in output
+    assert mock_api.body()["input"] == [{"role": "user", "content": "Refused"}]
 
 
 def test_basic_history(mock_api, monkeypatch, capsys):

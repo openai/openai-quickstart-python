@@ -1,6 +1,6 @@
 # OpenAI API quickstart for Python
 
-Send your first request with the [OpenAI Python SDK](https://github.com/openai/openai-python), then try a multi-turn conversation, streaming, function calling, or file analysis. All four examples use the [Responses API](https://developers.openai.com/api/docs/guides/text).
+Send your first request with the [OpenAI Python SDK](https://github.com/openai/openai-python), then try a multi-turn conversation, structured outputs, streaming, function calling, or file analysis. All five examples use the [Responses API](https://developers.openai.com/api/docs/guides/text).
 
 ## Set up
 
@@ -46,6 +46,7 @@ Run each command from the repository root. The original directory names are unch
 | Example | Command | Try asking |
 | --- | --- | --- |
 | [Terminal chat](examples/assistant-basic/assistant.py) | `uv run --env-file .env python examples/assistant-basic/assistant.py` | “Name a moon of Saturn.” Then ask “How big is it?” |
+| [Structured outputs](examples/structured-outputs/actions.py) | `uv run --env-file .env python examples/structured-outputs/actions.py` | “Sam will draft the slides. We also need to book a room.” Then ask “Assign the room booking to Jo.” |
 | [Function calling](examples/assistant-functions/functions.py) | `uv run --env-file .env python examples/assistant-functions/functions.py` | “What's the weather and the nickname of Chicago?” Both tools use sample data. |
 | [Streaming chat](examples/chat-basic/app.py) | `uv run --env-file .env flask --app examples/chat-basic/app.py run` | “Write a short poem with three stanzas.” |
 | [Chat with files](examples/assistant-flask/app.py) | `uv run --env-file .env flask --app examples/assistant-flask/app.py run` | Attach a CSV and ask “Which column has the most missing values?” |
@@ -56,6 +57,7 @@ Type `exit` to quit a terminal chat. For either Flask example, open [http://127.
 
 Start with `reply()` in the terminal examples or the `/chat` route in the Flask examples. Each one makes its own SDK call. The [shared helpers](src/quickstart/api.py) keep intermediate messages in the conversation history and show only the final answer or refusal.
 
+- **Structured outputs** passes a Pydantic model as `text_format` to `client.responses.parse()`. The example reads `response.output_parsed` to print a checklist, displays missing owners as “Unassigned”, and handles refusals separately. The next turn uses the original model output so you can revise the list.
 - **Function calling** uses `pydantic_responses_function_tool` to describe each tool and `client.responses.parse()` to validate its arguments. The example runs the local functions and sends the results back with the matching call IDs.
 - **Streaming chat** passes `stream=True` to `client.responses.create()`. Flask forwards each text fragment as one line of JSON in the same POST response. The [browser reader](src/quickstart/static/stream.mjs) handles lines split across network chunks.
 
